@@ -12,6 +12,7 @@ local lg = {}
 local Z = {ALIVE = true, Conns = {}, Hooks = {}, TOASTS = true, autosave = true}
 function Z.track(c) Z.Conns[#Z.Conns + 1] = c return c end
 function Z.onUnload(f) Z.Hooks[#Z.Hooks + 1] = f end
+Z.themeCbs = {}
 local LOGFILE = "zedux_logs.txt"
 local KEYFILE = "zedux_keys.txt"
 local TEMPOFILE = "zedux_tempo.txt" 
@@ -705,6 +706,14 @@ local function sp(p, tx, cr)
     l.Font = Enum.Font.GothamBold
     l.TextXAlignment = Enum.TextXAlignment.Left
     l.ZIndex = 3
+    local ln = Instance.new("Frame", h)
+    ln.Size = UDim2.new(1, -84, 0, 1)
+    ln.Position = UDim2.new(0, 80, 0.5, 0)
+    ln.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+    ln.BorderSizePixel = 0
+    ln.ZIndex = 3
+    local lg = Instance.new("UIGradient", ln)
+    lg.Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(1, 1)})
 end
 
 local function cat(n)
@@ -936,6 +945,10 @@ local function card(ti, p, cr)
     c.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
     c.ZIndex = 3
     Instance.new("UICorner", c).CornerRadius = UDim.new(0, 7)
+    local cardStroke = Instance.new("UIStroke", c)
+    cardStroke.Color = Color3.fromRGB(55, 55, 55)
+    cardStroke.Thickness = 1
+    cardStroke.Transparency = 0.35
     
     local pd = Instance.new("UIPadding", c)
     pd.PaddingTop = UDim.new(0, 9)
@@ -1391,17 +1404,23 @@ for _, n in ipairs(cs) do
 end
 
 local function sel(n)
-    for nn, b in pairs(mB) do
-        local cr = CC[nn] or Color3.fromRGB(200, 200, 200)
-        if nn == n then
-            b.BackgroundColor3 = cr
-            b.TextColor3 = Color3.fromRGB(0, 0, 0)
-        else
-            b.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
-            b.TextColor3 = cr
+    Z.curTab = n
+    if Z.styleTabs then
+        Z.styleTabs(n)
+    else
+        for nn, b in pairs(mB) do
+            local cr = CC[nn] or Color3.fromRGB(200, 200, 200)
+            if nn == n then
+                b.BackgroundColor3 = cr
+                b.TextColor3 = Color3.fromRGB(0, 0, 0)
+            else
+                b.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+                b.TextColor3 = cr
+            end
         end
     end
     for nn, s in pairs(sec) do s.Visible = (nn == n) end
+    if Z.tabShown then Z.tabShown(n) end
 end
 
 for n, b in pairs(mB) do
@@ -3749,6 +3768,7 @@ do
         if t.identity then TS.active = false end
         for i, s in ipairs(swatches) do s.Enabled = (i == TS.idx and not TS.custom) end
         applyOpacity()
+        for _, f in ipairs(Z.themeCbs) do pcall(f) end
     end
 
     task.spawn(function()
@@ -3849,7 +3869,453 @@ do
         reg("Tema resetado")
     end)
 
+    Z.themeNow = function() return TS.cur or current() end
+    Z.mapColor = function(c) return mapColor(c, TS.cur or current()) end
     applyTheme()
+end
+
+-- =======================================================
+-- 11.1 MENU PREMIUM (abas animadas, busca global Ctrl+K, escala do menu, transições)
+-- =======================================================
+do
+    local clamp = Z.clamp
+    local function rgb(r, g, b) return Color3.fromRGB(r, g, b) end
+    local function M(c) return Z.mapColor and Z.mapColor(c) or c end
+    local function accent()
+        local t = Z.themeNow and Z.themeNow()
+        return t and t.accent or rgb(200, 200, 200)
+    end
+    local function ti(t, style) return TweenInfo.new(t, style or Enum.EasingStyle.Quad, Enum.EasingDirection.Out) end
+    local anim = true
+
+    -- ---------- Abas da barra lateral: pílula com barra de destaque animada ----------
+    local bars = {}
+    for n, b in pairs(mB) do
+        b:SetAttribute("ZxNoTheme", true)
+        b.BackgroundTransparency = 1
+        b.BackgroundColor3 = M(rgb(40, 40, 40))
+        local bar = Instance.new("Frame")
+        bar.Name = "ZxBar"
+        bar.AnchorPoint = Vector2.new(0, 0.5)
+        bar.Position = UDim2.new(0, 3, 0.5, 0)
+        bar.Size = UDim2.new(0, 3, 0, 0)
+        bar.BorderSizePixel = 0
+        bar.ZIndex = 4
+        bar:SetAttribute("ZxNoTheme", true)
+        Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
+        bar.Parent = b
+        bars[n] = bar
+        b.MouseEnter:Connect(function()
+            if Z.curTab ~= n then T:Create(b, ti(0.12), {BackgroundTransparency = 0.7}):Play() end
+        end)
+        b.MouseLeave:Connect(function()
+            if Z.curTab ~= n then T:Create(b, ti(0.12), {BackgroundTransparency = 1}):Play() end
+        end)
+    end
+
+    local function styleTabs(selName)
+        local acc = accent()
+        local dur = anim and 0.18 or 0
+        for n, b in pairs(mB) do
+            local on = (n == selName)
+            local cr = CC[n] or rgb(200, 200, 200)
+            local hue = (math.max(cr.R, cr.G, cr.B) - math.min(cr.R, cr.G, cr.B)) > 0.04
+            T:Create(b, ti(dur), {
+                BackgroundTransparency = on and 0.15 or 1,
+                BackgroundColor3 = M(rgb(40, 40, 40)),
+                TextColor3 = on and M(rgb(255, 255, 255)) or M(cr:Lerp(rgb(20, 20, 20), 0.38)),
+            }):Play()
+            local bar = bars[n]
+            bar.BackgroundColor3 = hue and cr or acc
+            T:Create(bar, ti(dur + 0.02), {Size = UDim2.new(0, 3, on and 0.6 or 0, 0)}):Play()
+        end
+    end
+    Z.styleTabs = styleTabs
+
+    -- Transição ao trocar de aba: o conteúdo desliza 10 px para cima
+    Z.tabShown = function(n)
+        local sc = sec[n]
+        if not sc or not anim then return end
+        sc.Position = UDim2.new(0, 0, 0, 10)
+        T:Create(sc, ti(0.2), {Position = UDim2.new(0, 0, 0, 0)}):Play()
+    end
+
+    -- ---------- Marca e divisor do cabeçalho ----------
+    local tag = Instance.new("TextLabel", sb)
+    tag.Size = UDim2.new(1, -66, 0, 12)
+    tag.Position = UDim2.new(0, 55, 0, 38)
+    tag.BackgroundTransparency = 1
+    tag.Text = "PREMIUM · v8.0"
+    tag.TextSize = 8
+    tag.Font = Enum.Font.GothamBold
+    tag.TextXAlignment = Enum.TextXAlignment.Left
+    tag.ZIndex = 3
+    tag:SetAttribute("ZxNoTheme", true)
+
+    local line = Instance.new("Frame", mn)
+    line.Size = UDim2.new(1, -28, 0, 1)
+    line.Position = UDim2.new(0, 14, 0, 50)
+    line.BorderSizePixel = 0
+    line.ZIndex = 3
+    line:SetAttribute("ZxNoTheme", true)
+    local lg = Instance.new("UIGradient", line)
+    lg.Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(1, 1)})
+
+    -- ---------- Escala do menu e animação de abrir ----------
+    local uiScale = Instance.new("UIScale")
+    uiScale.Name = "ZxScale"
+    uiScale.Parent = w
+    local userScale = 1
+    local scaleTw = nil
+    local function setScale(v)
+        userScale = v
+        if scaleTw then scaleTw:Cancel() scaleTw = nil end
+        uiScale.Scale = v
+    end
+    Z.track(w:GetPropertyChangedSignal("Visible"):Connect(function()
+        if w.Visible and anim then
+            if scaleTw then scaleTw:Cancel() end
+            uiScale.Scale = userScale * 0.94
+            scaleTw = T:Create(uiScale, ti(0.18, Enum.EasingStyle.Back), {Scale = userScale})
+            scaleTw:Play()
+        end
+    end))
+
+    -- ---------- Busca global (Ctrl+K ou botão 🔎) ----------
+    local ACC = {
+        {"á", "a"}, {"à", "a"}, {"â", "a"}, {"ã", "a"}, {"ä", "a"}, {"é", "e"}, {"ê", "e"}, {"è", "e"},
+        {"í", "i"}, {"ì", "i"}, {"ó", "o"}, {"ô", "o"}, {"õ", "o"}, {"ò", "o"}, {"ú", "u"}, {"ù", "u"},
+        {"ü", "u"}, {"ç", "c"}, {"Á", "a"}, {"À", "a"}, {"Â", "a"}, {"Ã", "a"}, {"É", "e"}, {"Ê", "e"},
+        {"Í", "i"}, {"Ó", "o"}, {"Ô", "o"}, {"Õ", "o"}, {"Ú", "u"}, {"Ç", "c"},
+    }
+    local function norm(s)
+        s = s:lower()
+        for _, p in ipairs(ACC) do s = s:gsub(p[1], p[2]) end
+        return s
+    end
+    local function trim(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
+
+    local index = {}
+    local function buildIndex()
+        index = {}
+        for _, n in ipairs(cs) do
+            index[#index + 1] = {text = (IC[n] or "◆") .. "  " .. n, key = norm(n), tab = n, tabItem = true}
+            if n ~= "REGISTROS" and sec[n] then
+                local seen = {}
+                for _, d in ipairs(sec[n]:GetDescendants()) do
+                    if (d:IsA("TextLabel") or d:IsA("TextButton")) and not d:FindFirstAncestor("PlayersList") then
+                        local tx = trim(d.Text)
+                        if #tx >= 3 and #tx <= 70 and not seen[tx] and not tx:match("^[%d%.,%-%+]+%s*%a?%a?%a?%%?$") then
+                            seen[tx] = true
+                            local k = norm(tx)
+                            k = k:gsub("^[^%w]+", "")
+                            index[#index + 1] = {text = tx, key = k, tab = n, el = d}
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    local function search(q)
+        q = trim(norm(q))
+        local out = {}
+        if q == "" then
+            for _, e in ipairs(index) do
+                if e.tabItem then out[#out + 1] = e end
+            end
+            return out
+        end
+        local scored = {}
+        for i, e in ipairs(index) do
+            local s = 0
+            local pos = e.key:find(q, 1, true)
+            if pos == 1 then
+                s = 3
+            elseif pos then
+                s = (e.key:sub(pos - 1, pos - 1) == " ") and 2 or 1
+            end
+            if s > 0 then
+                if e.tabItem then s = s + 0.5 end
+                scored[#scored + 1] = {e = e, s = s, i = i}
+            end
+        end
+        table.sort(scored, function(a, b)
+            if a.s ~= b.s then return a.s > b.s end
+            return a.i < b.i
+        end)
+        for i = 1, math.min(#scored, 40) do out[i] = scored[i].e end
+        return out
+    end
+
+    local scrim = Instance.new("TextButton", w)
+    scrim.Name = "ZxPalette"
+    scrim.Size = UDim2.new(1, 0, 1, 0)
+    scrim.BackgroundColor3 = rgb(0, 0, 0)
+    scrim.BackgroundTransparency = 0.45
+    scrim.Text = ""
+    scrim.AutoButtonColor = false
+    scrim.ZIndex = 30
+    scrim.Visible = false
+    Instance.new("UICorner", scrim).CornerRadius = UDim.new(0, 10)
+
+    local pc = Instance.new("Frame", scrim)
+    pc.AnchorPoint = Vector2.new(0.5, 0)
+    pc.Position = UDim2.new(0.5, 0, 0, 56)
+    pc.Size = UDim2.new(0.86, 0, 0, 52)
+    pc.BackgroundColor3 = rgb(16, 16, 16)
+    pc.Active = true
+    pc.ZIndex = 31
+    Instance.new("UICorner", pc).CornerRadius = UDim.new(0, 10)
+    local pcMax = Instance.new("UISizeConstraint", pc)
+    pcMax.MaxSize = Vector2.new(440, math.huge)
+    local palStroke = Instance.new("UIStroke", pc)
+    palStroke.Thickness = 1.5
+    palStroke:SetAttribute("ZxNoTheme", true)
+
+    local box = Instance.new("TextBox", pc)
+    box.Size = UDim2.new(1, -78, 0, 36)
+    box.Position = UDim2.new(0, 14, 0, 8)
+    box.BackgroundTransparency = 1
+    box.Text = ""
+    box.PlaceholderText = "🔎  Buscar função, aba ou opção..."
+    box.PlaceholderColor3 = rgb(120, 120, 120)
+    box.TextColor3 = rgb(255, 255, 255)
+    box.TextSize = 12
+    box.Font = Enum.Font.GothamBold
+    box.TextXAlignment = Enum.TextXAlignment.Left
+    box.ClearTextOnFocus = false
+    box.ZIndex = 32
+
+    local esc = Instance.new("TextLabel", pc)
+    esc.Size = UDim2.new(0, 44, 0, 20)
+    esc.Position = UDim2.new(1, -56, 0, 16)
+    esc.BackgroundColor3 = rgb(35, 35, 35)
+    esc.Text = "ESC"
+    esc.TextColor3 = rgb(150, 150, 150)
+    esc.TextSize = 9
+    esc.Font = Enum.Font.GothamBold
+    esc.ZIndex = 32
+    Instance.new("UICorner", esc).CornerRadius = UDim.new(0, 5)
+
+    local emptyL = Instance.new("TextLabel", pc)
+    emptyL.Size = UDim2.new(1, -28, 0, 20)
+    emptyL.Position = UDim2.new(0, 14, 0, 56)
+    emptyL.BackgroundTransparency = 1
+    emptyL.Text = "Nada encontrado"
+    emptyL.TextColor3 = rgb(130, 130, 130)
+    emptyL.TextSize = 10
+    emptyL.Font = Enum.Font.GothamBold
+    emptyL.TextXAlignment = Enum.TextXAlignment.Left
+    emptyL.Visible = false
+    emptyL.ZIndex = 32
+
+    local list = Instance.new("ScrollingFrame", pc)
+    list.Position = UDim2.new(0, 8, 0, 50)
+    list.Size = UDim2.new(1, -16, 0, 0)
+    list.BackgroundTransparency = 1
+    list.BorderSizePixel = 0
+    list.ScrollBarThickness = 3
+    list.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    list.CanvasSize = UDim2.new(0, 0, 0, 0)
+    list.ZIndex = 32
+    local lay = Instance.new("UIListLayout", list)
+    lay.Padding = UDim.new(0, 2)
+    lay.SortOrder = Enum.SortOrder.LayoutOrder
+
+    local ROW_H, MAX_VIS = 28, 8
+    local rows, results = {}, {}
+    local selIdx, visH = 1, 0
+    local refreshSel, activate, closePalette
+
+    local function getRow(i)
+        local r = rows[i]
+        if r then return r end
+        local b = Instance.new("TextButton")
+        b.Size = UDim2.new(1, -6, 0, ROW_H)
+        b.LayoutOrder = i
+        b.BackgroundColor3 = rgb(40, 40, 40)
+        b.BackgroundTransparency = 1
+        b.AutoButtonColor = false
+        b.Text = ""
+        b.ZIndex = 33
+        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+        local tl = Instance.new("TextLabel", b)
+        tl.Size = UDim2.new(1, -118, 1, 0)
+        tl.Position = UDim2.new(0, 12, 0, 0)
+        tl.BackgroundTransparency = 1
+        tl.TextColor3 = rgb(225, 225, 225)
+        tl.TextSize = 11
+        tl.Font = Enum.Font.GothamBold
+        tl.TextXAlignment = Enum.TextXAlignment.Left
+        tl.TextTruncate = Enum.TextTruncate.AtEnd
+        tl.ZIndex = 34
+        local tb = Instance.new("TextLabel", b)
+        tb.Size = UDim2.new(0, 104, 1, 0)
+        tb.Position = UDim2.new(1, -110, 0, 0)
+        tb.BackgroundTransparency = 1
+        tb.TextColor3 = rgb(130, 130, 130)
+        tb.TextSize = 8
+        tb.Font = Enum.Font.GothamBold
+        tb.TextXAlignment = Enum.TextXAlignment.Right
+        tb.TextTruncate = Enum.TextTruncate.AtEnd
+        tb.ZIndex = 34
+        local bar = Instance.new("Frame", b)
+        bar.AnchorPoint = Vector2.new(0, 0.5)
+        bar.Position = UDim2.new(0, 3, 0.5, 0)
+        bar.Size = UDim2.new(0, 3, 0.6, 0)
+        bar.BorderSizePixel = 0
+        bar.Visible = false
+        bar.ZIndex = 34
+        bar:SetAttribute("ZxNoTheme", true)
+        Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
+        b.Parent = list
+        b.MouseEnter:Connect(function()
+            selIdx = i
+            refreshSel(true)
+        end)
+        b.MouseButton1Click:Connect(function() activate(i) end)
+        r = {b = b, tl = tl, tb = tb, bar = bar}
+        rows[i] = r
+        return r
+    end
+
+    refreshSel = function(noScroll)
+        local acc = accent()
+        for i, r in ipairs(rows) do
+            local on = (i == selIdx) and r.b.Visible
+            r.b.BackgroundTransparency = on and 0.25 or 1
+            r.bar.Visible = on
+            r.bar.BackgroundColor3 = acc
+        end
+        if noScroll then return end
+        local top = (selIdx - 1) * (ROW_H + 2)
+        if top < list.CanvasPosition.Y then
+            list.CanvasPosition = Vector2.new(0, top)
+        elseif top + ROW_H > list.CanvasPosition.Y + visH then
+            list.CanvasPosition = Vector2.new(0, top + ROW_H - visH)
+        end
+    end
+
+    local function render(q)
+        results = search(q)
+        for i, e in ipairs(results) do
+            local r = getRow(i)
+            r.tl.Text = e.text
+            r.tb.Text = e.tabItem and "ABA" or ((IC[e.tab] or "") .. " " .. e.tab)
+            r.b.Visible = true
+        end
+        for i = #results + 1, #rows do rows[i].b.Visible = false end
+        selIdx = 1
+        visH = math.min(#results, MAX_VIS) * (ROW_H + 2)
+        list.Size = UDim2.new(1, -16, 0, visH)
+        list.CanvasPosition = Vector2.zero
+        emptyL.Visible = (#results == 0)
+        pc.Size = UDim2.new(0.86, 0, 0, (#results == 0) and 86 or (58 + visH))
+        refreshSel(true)
+    end
+
+    local function flash(el)
+        local f = Instance.new("Frame")
+        f.Name = "ZxFlash"
+        f:SetAttribute("ZxNoTheme", true)
+        f.Position = UDim2.new(0, -6, 0, -3)
+        f.Size = UDim2.new(1, 12, 1, 6)
+        f.BackgroundColor3 = accent()
+        f.BackgroundTransparency = 0.6
+        f.BorderSizePixel = 0
+        f.ZIndex = el.ZIndex + 2
+        Instance.new("UICorner", f).CornerRadius = UDim.new(0, 6)
+        f.Parent = el
+        T:Create(f, TweenInfo.new(1.3, Enum.EasingStyle.Quad), {BackgroundTransparency = 1}):Play()
+        task.delay(1.4, function()
+            if f.Parent then f:Destroy() end
+        end)
+    end
+
+    closePalette = function()
+        scrim.Visible = false
+        pcall(function() box:ReleaseFocus() end)
+    end
+
+    local function openPalette()
+        if not w.Visible then return end
+        buildIndex()
+        scrim.Visible = true
+        palStroke.Color = accent()
+        box.Text = ""
+        render("")
+        box:CaptureFocus()
+    end
+
+    activate = function(i)
+        local e = results[i]
+        if not e then return end
+        closePalette()
+        sel(e.tab)
+        local el = e.el
+        if not el then return end
+        task.spawn(function()
+            task.wait(0.12)
+            local sc = sec[e.tab]
+            if not Z.ALIVE or not el.Parent or not sc then return end
+            local y = (el.AbsolutePosition.Y - sc.AbsolutePosition.Y) / math.max(uiScale.Scale, 0.1) + sc.CanvasPosition.Y - 14
+            local maxY = math.max(0, sc.AbsoluteCanvasSize.Y - sc.AbsoluteWindowSize.Y)
+            sc.CanvasPosition = Vector2.new(0, clamp(y, 0, maxY))
+            flash(el)
+        end)
+    end
+
+    box:GetPropertyChangedSignal("Text"):Connect(function()
+        if scrim.Visible then render(box.Text) end
+    end)
+    box.FocusLost:Connect(function(enter)
+        if enter and scrim.Visible then activate(selIdx) end
+    end)
+    scrim.MouseButton1Click:Connect(closePalette)
+
+    Z.track(U.InputBegan:Connect(function(i, gp)
+        if not Z.ALIVE then return end
+        if scrim.Visible then
+            local n = math.max(#results, 1)
+            if i.KeyCode == Enum.KeyCode.Escape then
+                closePalette()
+            elseif i.KeyCode == Enum.KeyCode.Down then
+                selIdx = (selIdx % n) + 1
+                refreshSel()
+            elseif i.KeyCode == Enum.KeyCode.Up then
+                selIdx = ((selIdx - 2) % n) + 1
+                refreshSel()
+            end
+            return
+        end
+        if gp then return end
+        if i.KeyCode == Enum.KeyCode.K and (U:IsKeyDown(Enum.KeyCode.LeftControl) or U:IsKeyDown(Enum.KeyCode.RightControl)) then
+            openPalette()
+        end
+    end))
+
+    local sB = hB(-109, "🔎")
+    sB.MouseButton1Click:Connect(function()
+        if scrim.Visible then closePalette() else openPalette() end
+    end)
+
+    -- ---------- Configurações do menu premium (aba PERSONALIZAÇÃO) ----------
+    local cPrem = card("MENU PREMIUM", sec["PERSONALIZAÇÃO"], rgb(200, 200, 200))
+    Z.sl(cPrem, "🔍 Escala do menu", "ui_scale", 70, 130, 100, 5, function(v) setScale(v / 100) end, function(v) return v .. "%" end)
+    Z.tg2(cPrem, "✨ Animações do menu", "ui_anim", true, function(v) anim = v end)
+    bt(cPrem, "🔎 Abrir busca (Ctrl+K)", openPalette)
+
+    -- ---------- Cor de destaque acompanha o tema ----------
+    local function recolor()
+        local a = accent()
+        tag.TextColor3 = a
+        line.BackgroundColor3 = a
+        palStroke.Color = a
+        styleTabs(Z.curTab)
+    end
+    Z.themeCbs[#Z.themeCbs + 1] = recolor
+    recolor()
 end
 
 -- =======================================================
