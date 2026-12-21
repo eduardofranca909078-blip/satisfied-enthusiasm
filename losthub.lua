@@ -13,6 +13,7 @@ local Z = {ALIVE = true, Conns = {}, Hooks = {}, TOASTS = true, autosave = true}
 function Z.track(c) Z.Conns[#Z.Conns + 1] = c return c end
 function Z.onUnload(f) Z.Hooks[#Z.Hooks + 1] = f end
 Z.themeCbs = {}
+Z.actions = {} -- instância -> função que um clique real dispararia (usado pela busca para executar direto)
 local LOGFILE = "zedux_logs.txt"
 local KEYFILE = "zedux_keys.txt"
 local TEMPOFILE = "zedux_tempo.txt" 
@@ -172,11 +173,17 @@ local function IniciarIntro()
     main.Position = UDim2.new(0.5, -350, 0.5, -210)
     main.BackgroundColor3 = Color3.fromRGB(5, 5, 5)
     main.BorderSizePixel = 0
+    main.ClipsDescendants = true
     Instance.new("UICorner", main).CornerRadius = UDim.new(0, 12)
     
     local stroke = Instance.new("UIStroke", main)
     stroke.Color = Color3.fromRGB(200, 200, 200)
     stroke.Thickness = 2
+
+    -- Entrada em "pop": o painel nasce levemente menor e cresce até o tamanho normal
+    local introScale = Instance.new("UIScale", main)
+    introScale.Scale = 0.9
+    T:Create(introScale, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Scale = 1}):Play()
 
     local leftPanel = Instance.new("Frame", main)
     leftPanel.Size = UDim2.new(0, 240, 1, 0)
@@ -470,6 +477,105 @@ local function IniciarIntro()
         end
     end)
 
+    -- =======================================================
+    -- Tela de carregamento (0% a 100%) antes de revelar a tela de key.
+    -- Decorativa: a interface já está toda pronta neste ponto (foi só montada acima);
+    -- isso existe só para dar a sensação de carregamento antes de revelar a tela de key.
+    -- =======================================================
+    do
+        local loadOverlay = Instance.new("Frame", main)
+        loadOverlay.Size = UDim2.new(1, 0, 1, 0)
+        loadOverlay.BackgroundColor3 = Color3.fromRGB(5, 5, 5)
+        loadOverlay.BorderSizePixel = 0
+        loadOverlay.ZIndex = 50
+        Instance.new("UICorner", loadOverlay).CornerRadius = UDim.new(0, 12)
+
+        local loadIcon = Instance.new("TextLabel", loadOverlay)
+        loadIcon.Size = UDim2.new(0, 64, 0, 50)
+        loadIcon.Position = UDim2.new(0.5, -32, 0.5, -120)
+        loadIcon.BackgroundTransparency = 1
+        loadIcon.Text = "👻"
+        loadIcon.TextSize = 42
+        loadIcon.ZIndex = 51
+
+        local loadTitle = Instance.new("TextLabel", loadOverlay)
+        loadTitle.Size = UDim2.new(1, 0, 0, 30)
+        loadTitle.Position = UDim2.new(0, 0, 0.5, -58)
+        loadTitle.BackgroundTransparency = 1
+        loadTitle.Text = "ZEDUX HUB"
+        loadTitle.TextColor3 = Color3.fromRGB(255, 255, 255)
+        loadTitle.TextSize = 22
+        loadTitle.Font = Enum.Font.GothamBold
+        loadTitle.ZIndex = 51
+
+        local loadStatus = Instance.new("TextLabel", loadOverlay)
+        loadStatus.Size = UDim2.new(0.7, 0, 0, 16)
+        loadStatus.Position = UDim2.new(0.15, 0, 0.5, -16)
+        loadStatus.BackgroundTransparency = 1
+        loadStatus.Text = "Iniciando..."
+        loadStatus.TextColor3 = Color3.fromRGB(170, 170, 180)
+        loadStatus.TextSize = 11
+        loadStatus.Font = Enum.Font.Gotham
+        loadStatus.ZIndex = 51
+
+        local loadTrack = Instance.new("Frame", loadOverlay)
+        loadTrack.Size = UDim2.new(0.7, 0, 0, 6)
+        loadTrack.Position = UDim2.new(0.15, 0, 0.5, 10)
+        loadTrack.BackgroundColor3 = Color3.fromRGB(30, 30, 34)
+        loadTrack.BorderSizePixel = 0
+        loadTrack.ZIndex = 51
+        Instance.new("UICorner", loadTrack).CornerRadius = UDim.new(1, 0)
+
+        local loadFill = Instance.new("Frame", loadTrack)
+        loadFill.Size = UDim2.new(0, 0, 1, 0)
+        loadFill.BackgroundColor3 = Color3.fromRGB(200, 200, 200)
+        loadFill.BorderSizePixel = 0
+        loadFill.ZIndex = 52
+        Instance.new("UICorner", loadFill).CornerRadius = UDim.new(1, 0)
+        local fillGrad = Instance.new("UIGradient", loadFill)
+        fillGrad.Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(160, 160, 170)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 255, 255)),
+        })
+
+        local loadPct = Instance.new("TextLabel", loadOverlay)
+        loadPct.Size = UDim2.new(0.7, 0, 0, 14)
+        loadPct.Position = UDim2.new(0.15, 0, 0.5, 24)
+        loadPct.BackgroundTransparency = 1
+        loadPct.Text = "0%"
+        loadPct.TextColor3 = Color3.fromRGB(200, 200, 200)
+        loadPct.TextSize = 10
+        loadPct.Font = Enum.Font.GothamBold
+        loadPct.TextXAlignment = Enum.TextXAlignment.Right
+        loadPct.ZIndex = 51
+
+        local steps = {
+            {p = 18, t = "Identificando executor..."},
+            {p = 38, t = "Gerando HWID..."},
+            {p = 58, t = "Carregando preferências..."},
+            {p = 80, t = "Montando interface..."},
+            {p = 100, t = "Pronto."},
+        }
+        for _, s in ipairs(steps) do
+            loadStatus.Text = s.t
+            T:Create(loadFill, TweenInfo.new(0.35, Enum.EasingStyle.Quad), {Size = UDim2.new(s.p / 100, 0, 1, 0)}):Play()
+            task.wait(0.35)
+            loadPct.Text = s.p .. "%"
+        end
+        task.wait(0.25)
+
+        T:Create(loadOverlay, TweenInfo.new(0.35), {BackgroundTransparency = 1}):Play()
+        for _, d in ipairs(loadOverlay:GetDescendants()) do
+            if d:IsA("TextLabel") then
+                T:Create(d, TweenInfo.new(0.3), {TextTransparency = 1}):Play()
+            elseif d:IsA("Frame") then
+                T:Create(d, TweenInfo.new(0.3), {BackgroundTransparency = 1}):Play()
+            end
+        end
+        task.wait(0.35)
+        loadOverlay:Destroy()
+    end
+
     if isVipOuSuperior then
         hTitle.Text = "BEM-VINDO VIP"
         hSub.Text = "Acesso liberado automaticamente..."
@@ -689,6 +795,8 @@ for a, b in pairs({MOVIMENTO = "Mov", COMBATE = "Combate", TELECINESE = "Tele", 
 end
 CC["PLAYERS"] = CC.Main
 IC["PLAYERS"] = "👥"
+CC["AVISOS"] = Color3.fromRGB(120, 170, 255)
+IC["AVISOS"] = "📢"
 local mB = {}
 local cs = {}
 
@@ -740,6 +848,7 @@ sp(mnu, "MOVIMENTO", Color3.fromRGB(200, 200, 200))
 cat("MOVIMENTO")
 cat("ESP")
 cat("PLAYERS")
+cat("AVISOS")
 sp(mnu, "AÇÕES", Color3.fromRGB(200, 200, 200))
 cat("COMBATE")
 cat("TELECINESE")
@@ -1004,17 +1113,21 @@ local function bt(p, tx, cb, tr)
     local cH = tr and Color3.fromRGB(80, 30, 30) or Color3.fromRGB(45, 45, 45)
     local cB = b.BackgroundColor3
     local cT = b.TextColor3
+    local origSize = b.Size
+    local pressSize = UDim2.new(origSize.X.Scale, origSize.X.Offset - 6, origSize.Y.Scale, origSize.Y.Offset - 2)
     
     b.MouseEnter:Connect(function() T:Create(b, TweenInfo.new(0.15), {BackgroundColor3 = cH}):Play() end)
     b.MouseLeave:Connect(function() T:Create(b, TweenInfo.new(0.15), {BackgroundColor3 = cB}):Play() end)
     
-    b.MouseButton1Click:Connect(function()
-        T:Create(b, TweenInfo.new(0.1), {BackgroundColor3 = Color3.fromRGB(200, 200, 200), TextColor3 = Color3.fromRGB(0,0,0)}):Play()
+    local function doClick()
+        T:Create(b, TweenInfo.new(0.08), {BackgroundColor3 = Color3.fromRGB(200, 200, 200), TextColor3 = Color3.fromRGB(0,0,0), Size = pressSize}):Play()
         reg(tx)
         task.wait(0.1)
-        T:Create(b, TweenInfo.new(0.15), {BackgroundColor3 = cH, TextColor3 = cT}):Play()
+        T:Create(b, TweenInfo.new(0.15, Enum.EasingStyle.Back), {BackgroundColor3 = cH, TextColor3 = cT, Size = origSize}):Play()
         cb()
-    end)
+    end
+    b.MouseButton1Click:Connect(doClick)
+    Z.actions[b] = doClick
     return b
 end
 
@@ -1057,7 +1170,7 @@ local function btT(p, tx, cb, cr)
     btn.ZIndex = 6
     
     local a = false
-    btn.MouseButton1Click:Connect(function()
+    local function doToggle()
         a = not a
         if a then
             T:Create(trk, TweenInfo.new(0.2), {BackgroundColor3 = Color3.fromRGB(200, 200, 200)}):Play()
@@ -1068,7 +1181,10 @@ local function btT(p, tx, cb, cr)
         end
         reg(tx .. " " .. (a and "ON" or "OFF"))
         cb(a)
-    end)
+    end
+    btn.MouseButton1Click:Connect(doToggle)
+    Z.actions[h] = doToggle
+    Z.actions[l] = doToggle
     return h
 end
 
@@ -1160,10 +1276,13 @@ do
             cb(state)
         end
 
-        btn.MouseButton1Click:Connect(function()
+        local function doToggle()
             api.set(not state)
             reg(tx .. " " .. (state and "ON" or "OFF"))
-        end)
+        end
+        btn.MouseButton1Click:Connect(doToggle)
+        Z.actions[h] = doToggle
+        Z.actions[l] = doToggle
 
         cfgReg(key, function() return state end, function(v) api.set(v == true) end)
         if first then
@@ -1964,11 +2083,6 @@ do
         hlSel = false, selColor = 6,
     }
 
-    local cE = card("ESP — GERAL", sec["ESP"], Color3.fromRGB(220, 220, 220))
-    local cE2 = card("ESP — ELEMENTOS", sec["ESP"], Color3.fromRGB(220, 220, 220))
-    local cE3 = card("ESP — CORES E FILTROS", sec["ESP"], Color3.fromRGB(220, 220, 220))
-    local cE4 = card("ESP — SKELETON E EXTRAS", sec["ESP"], Color3.fromRGB(220, 220, 220))
-
     local rp = RaycastParams.new()
     rp.FilterType = Enum.RaycastFilterType.Exclude
     rp.IgnoreWater = true
@@ -2417,6 +2531,274 @@ do
     Z.track(P.PlayerAdded:Connect(hookPlayer))
     Z.track(P.PlayerRemoving:Connect(destroyOne))
 
+    -- =======================================================
+    -- 6.0 PREVIEW DO ESP (boneco de mentira, mostra as opções em tempo real)
+    -- =======================================================
+    local cE0 = card("ESP — PREVIEW (BONECO)", sec["ESP"], Color3.fromRGB(220, 220, 220))
+
+    local vpHolder = Instance.new("Frame", cE0)
+    vpHolder.Size = UDim2.new(1, 0, 0, 170)
+    vpHolder.BackgroundColor3 = Color3.fromRGB(12, 12, 12)
+    vpHolder.BorderSizePixel = 0
+    vpHolder.ClipsDescendants = true
+    vpHolder.ZIndex = 5
+    Instance.new("UICorner", vpHolder).CornerRadius = UDim.new(0, 8)
+
+    local prevVp = Instance.new("ViewportFrame", vpHolder)
+    prevVp.Size = UDim2.new(1, 0, 1, 0)
+    prevVp.BackgroundTransparency = 1
+    prevVp.ZIndex = 5
+
+    local prevCam = Instance.new("Camera")
+    prevCam.FieldOfView = 60
+    prevCam.Parent = prevVp
+    prevVp.CurrentCamera = prevCam
+
+    local prevWorld = Instance.new("WorldModel", prevVp)
+
+    -- overlay 2D por cima do viewport, no mesmo espaço de pixel da câmera do preview
+    local prevOverlay = Instance.new("Frame", vpHolder)
+    prevOverlay.Size = UDim2.new(1, 0, 1, 0)
+    prevOverlay.BackgroundTransparency = 1
+    prevOverlay.ZIndex = 6
+
+    -- Boneco: tenta a API oficial de avatar; se falhar (varia por executor/jogo), usa partes simples
+    -- com as medidas padrão do R15 como alternativa. NÃO verificado em jogo real por mim.
+    local dummy, dHum, dHrp, dHead
+    local function buildDummy()
+        if dummy then pcall(function() dummy:Destroy() end) end
+        local ok, model = pcall(function()
+            local desc = Instance.new("HumanoidDescription")
+            return P:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R15)
+        end)
+        if ok and model then
+            dummy = model
+        else
+            dummy = Instance.new("Model")
+            local function mk(name, size, pos)
+                local part = Instance.new("Part", dummy)
+                part.Name = name
+                part.Size = size
+                part.Position = pos
+                part.Anchored = true
+                part.CanCollide = false
+                part.Color = Color3.fromRGB(190, 190, 190)
+                return part
+            end
+            local hrpPart = mk("HumanoidRootPart", Vector3.new(2, 2, 1), Vector3.new(0, 0, 0))
+            hrpPart.Transparency = 1
+            mk("LowerTorso", Vector3.new(2, 1.2, 1), Vector3.new(0, -0.6, 0))
+            mk("UpperTorso", Vector3.new(2, 1.2, 1), Vector3.new(0, 0.6, 0))
+            mk("Head", Vector3.new(1.2, 1.2, 1.2), Vector3.new(0, 1.9, 0))
+            mk("LeftUpperArm", Vector3.new(1, 1.6, 1), Vector3.new(-1.45, 0.4, 0))
+            mk("RightUpperArm", Vector3.new(1, 1.6, 1), Vector3.new(1.45, 0.4, 0))
+            mk("LeftUpperLeg", Vector3.new(1, 1.6, 1), Vector3.new(-0.5, -2.1, 0))
+            mk("RightUpperLeg", Vector3.new(1, 1.6, 1), Vector3.new(0.5, -2.1, 0))
+            dummy.PrimaryPart = hrpPart
+            local hum = Instance.new("Humanoid", dummy)
+            hum.RigType = Enum.HumanoidRigType.R15
+        end
+        dummy.Name = "ZxEspPreviewDummy"
+        for _, part in ipairs(dummy:GetDescendants()) do
+            if part:IsA("BasePart") then
+                part.Anchored = true
+                part.CanCollide = false
+            end
+        end
+        dummy.Parent = prevWorld
+        dHum = dummy:FindFirstChildOfClass("Humanoid")
+        dHrp = dummy:FindFirstChild("HumanoidRootPart") or dummy.PrimaryPart
+        dHead = dummy:FindFirstChild("Head")
+        if dHum then dHum.MaxHealth = 100 end
+        if dummy.PrimaryPart then
+            dummy:SetPrimaryPartCFrame(CFrame.new(0, 0, 0) * CFrame.Angles(0, math.rad(180), 0))
+        end
+    end
+    buildDummy()
+
+    local prevHl = Instance.new("Highlight", prevWorld)
+    prevHl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    prevHl.Enabled = false
+
+    local prevOrbit = true
+    local prevAngle = 0
+    local prevHp = 100
+    local function placePrevCam()
+        local dist, height = 9, 1
+        prevCam.CFrame = CFrame.new(Vector3.new(math.sin(prevAngle) * dist, height, math.cos(prevAngle) * dist), Vector3.new(0, 0.5, 0))
+    end
+    placePrevCam()
+
+    -- Caixa, nome, vida e skeleton do preview — espelham as opções reais do ESP (E), mas não têm
+    -- time, oclusão por parede ou distância real, então essas opções não mudam o preview.
+    local pBox = Instance.new("Frame", prevOverlay)
+    pBox.AnchorPoint = Vector2.new(0, 0)
+    pBox.BackgroundTransparency = 1
+    pBox.Visible = false
+    pBox.ZIndex = 7
+    local pStroke = Instance.new("UIStroke", pBox)
+    pStroke.Thickness = 1.5
+
+    local pHpBack = Instance.new("Frame", prevOverlay)
+    pHpBack.BackgroundColor3 = Color3.fromRGB(10, 10, 10)
+    pHpBack.BackgroundTransparency = 0.3
+    pHpBack.BorderSizePixel = 0
+    pHpBack.Visible = false
+    pHpBack.ZIndex = 7
+    local pHpFill = Instance.new("Frame", pHpBack)
+    pHpFill.AnchorPoint = Vector2.new(0, 1)
+    pHpFill.Position = UDim2.new(0, 0, 1, 0)
+    pHpFill.BorderSizePixel = 0
+    pHpFill.ZIndex = 8
+
+    local pName = Instance.new("TextLabel", prevOverlay)
+    pName.BackgroundTransparency = 1
+    pName.Font = Enum.Font.GothamBold
+    pName.Text = "Preview"
+    pName.TextStrokeTransparency = 0.4
+    pName.TextXAlignment = Enum.TextXAlignment.Left
+    pName.Visible = false
+    pName.ZIndex = 7
+
+    local pSub = Instance.new("TextLabel", prevOverlay)
+    pSub.BackgroundTransparency = 1
+    pSub.Font = Enum.Font.GothamBold
+    pSub.TextStrokeTransparency = 0.5
+    pSub.TextXAlignment = Enum.TextXAlignment.Left
+    pSub.Visible = false
+    pSub.ZIndex = 7
+
+    local pDot = Instance.new("Frame", prevOverlay)
+    pDot.AnchorPoint = Vector2.new(0.5, 0.5)
+    pDot.BackgroundTransparency = 1
+    pDot.Visible = false
+    pDot.ZIndex = 7
+    Instance.new("UICorner", pDot).CornerRadius = UDim.new(1, 0)
+    local pDotStroke = Instance.new("UIStroke", pDot)
+    pDotStroke.Thickness = 1.5
+
+    local pBones = {}
+    for i = 1, MAX_BONES do
+        local f = Instance.new("Frame", prevOverlay)
+        f.AnchorPoint = Vector2.new(0.5, 0.5)
+        f.BorderSizePixel = 0
+        f.Visible = false
+        f.ZIndex = 7
+        pBones[i] = f
+    end
+
+    local function previewColor()
+        if E.rainbow then return Color3.fromHSV((tick() * 0.2) % 1, 0.8, 1) end
+        return COLORS[E.color].c
+    end
+
+    Z.track(R.RenderStepped:Connect(function(dt)
+        if not Z.ALIVE or not vpHolder.Parent then return end
+        if Z.curTab ~= "ESP" then return end -- só atualiza quando a aba ESP está visível, para economizar desempenho
+        if prevOrbit then prevAngle = prevAngle + dt * 0.5 end
+        placePrevCam()
+        if dHum then dHum.Health = prevHp end
+        if not dHrp then return end
+        local col = previewColor()
+
+        local topPos = (dHead and dHead.Position or dHrp.Position + Vector3.new(0, 2, 0)) + Vector3.new(0, 0.6, 0)
+        local botPos = dHrp.Position - Vector3.new(0, 3, 0)
+        local pt, zt = project(prevCam, topPos)
+        local pb, zb = project(prevCam, botPos)
+        local okBox = zt > 0 and zb > 0
+        pBox.Visible = E.box and okBox
+        pStroke.Enabled = E.box and okBox
+        pHpBack.Visible = E.hp and okBox
+        pName.Visible = E.name and okBox
+        pSub.Visible = (E.dist or E.hp) and okBox
+        if okBox then
+            local bh = math.max(pb.Y - pt.Y, 1)
+            local bw = bh * 0.55
+            local cx = (pt.X + pb.X) / 2
+            pBox.Position = UDim2.fromOffset(cx - bw / 2, pt.Y)
+            pBox.Size = UDim2.fromOffset(bw, bh)
+            pStroke.Color = col
+            pStroke.Thickness = E.thick
+
+            pHpBack.Position = UDim2.fromOffset(cx - bw / 2 - 7, pt.Y)
+            pHpBack.Size = UDim2.fromOffset(3, bh)
+            local hf = Z.clamp(prevHp / 100, 0, 1)
+            pHpFill.Size = UDim2.new(1, 0, hf, 0)
+            pHpFill.BackgroundColor3 = Color3.fromHSV(hf * 0.33, 1, 1)
+
+            pName.Position = UDim2.fromOffset(cx - bw / 2, pt.Y - 16)
+            pName.Size = UDim2.fromOffset(160, 14)
+            pName.TextSize = E.textSize
+            pName.TextColor3 = col
+
+            local subParts = {}
+            if E.hp then subParts[#subParts + 1] = "❤ " .. math.floor(prevHp) end
+            if E.dist then subParts[#subParts + 1] = "8m" end -- distância de mentira, fixa (não há câmera real de jogo aqui)
+            pSub.Text = table.concat(subParts, " · ")
+            pSub.Position = UDim2.fromOffset(cx - bw / 2, pb.Y + 2)
+            pSub.Size = UDim2.fromOffset(160, 13)
+            pSub.TextSize = math.max(E.textSize - 2, 8)
+            pSub.TextColor3 = Color3.fromRGB(235, 235, 235)
+        end
+
+        prevHl.Enabled = E.chams
+        if E.chams then
+            prevHl.FillColor = col
+            prevHl.OutlineColor = col
+            prevHl.FillTransparency = E.fill
+        end
+
+        if E.headDot and dHead then
+            local hp2, hz = project(prevCam, dHead.Position)
+            if hz > 0 then
+                local dia = Z.clamp(pxPerStud(prevCam, hz) * dHead.Size.Y * 0.9, 4, 90)
+                pDot.Size = UDim2.fromOffset(dia, dia)
+                pDot.Position = UDim2.fromOffset(hp2.X, hp2.Y)
+                pDotStroke.Color = col
+                pDot.Visible = true
+            else
+                pDot.Visible = false
+            end
+        else
+            pDot.Visible = false
+        end
+
+        if E.skel then
+            local spec = dummy:FindFirstChild("UpperTorso") and R15_SPEC or R6_SPEC
+            local used = 0
+            for _, bn in ipairs(spec) do
+                local a, b = dummy:FindFirstChild(bn.a), dummy:FindFirstChild(bn.b)
+                if a and b then
+                    used = used + 1
+                    local f = pBones[used]
+                    if f then
+                        local pa, za = project(prevCam, a.CFrame:PointToWorldSpace(bn.ao))
+                        local pb2, zb2 = project(prevCam, b.CFrame:PointToWorldSpace(bn.bo))
+                        if za > 0 and zb2 > 0 then
+                            placeLine(f, pa, pb2, col, E.skelThick)
+                        else
+                            f.Visible = false
+                        end
+                    end
+                end
+                if used >= MAX_BONES then break end
+            end
+            for i = used + 1, MAX_BONES do pBones[i].Visible = false end
+        else
+            for _, f in ipairs(pBones) do f.Visible = false end
+        end
+    end))
+
+    Z.tg2(cE0, "👁 Mostrar preview", "esp_prev_show", true, function(v) vpHolder.Visible = v end)
+    Z.tg2(cE0, "🔄 Girar boneco", "esp_prev_orbit", true, function(v) prevOrbit = v end)
+    Z.sl(cE0, "❤ Vida do boneco (teste de cor)", "esp_prev_hp", 0, 100, 100, 1, function(v) prevHp = v end, function(v) return math.floor(v) .. "%" end)
+    Z.onUnload(function() pcall(function() dummy:Destroy() end) end)
+
+    local cE = card("ESP — GERAL", sec["ESP"], Color3.fromRGB(220, 220, 220))
+    local cE2 = card("ESP — ELEMENTOS", sec["ESP"], Color3.fromRGB(220, 220, 220))
+    local cE3 = card("ESP — CORES E FILTROS", sec["ESP"], Color3.fromRGB(220, 220, 220))
+    local cE4 = card("ESP — SKELETON E EXTRAS", sec["ESP"], Color3.fromRGB(220, 220, 220))
+
     tg2(cE, "📡 ESP Players", "esp_on", false, function(v) E.on = v rebuildAll() end)
     tg2(cE, "❤ Só jogadores vivos", "esp_alive", true, function(v) E.aliveOnly = v end)
     tg2(cE, "👥 Ocultar meu time", "esp_team", false, function(v) E.teamCheck = v end)
@@ -2723,6 +3105,204 @@ do
             task.wait(0.5)
             pcall(keepSpectate)
             if tab.Visible then pcall(refreshAll) end
+        end
+    end)
+end
+
+-- =======================================================
+-- 6.2 AVISOS (mural de avisos postados pelo seu bot do Discord)
+-- Via de mão única: o SEU bot escreve avisos em algum lugar com uma URL que responde GET com
+-- JSON, e o script busca (polling) essa URL de tempos em tempos. Um LocalScript não consegue
+-- ficar conectado ao Discord o tempo todo, então não dá pra "escutar" o bot diretamente — ele
+-- precisa expor essa URL (um servidor seu, um endpoint do próprio bot, etc.), que eu não tenho
+-- como criar ou verificar aqui. Formato esperado da resposta (mais recente primeiro):
+-- [{"id":"123","title":"Nova feature","body":"texto do aviso","time":"30/11/2026 14:00"}, ...]
+-- =======================================================
+do
+    local ANNOUNCE_FILE = "zedux_avisos_url.txt"
+    local CACHE_FILE = "zedux_avisos_cache.json"
+    local MAX_ITEMS = 30
+    local tab = sec["AVISOS"]
+
+    local cCfgA = card("FONTE DO MURAL (URL DO SEU BOT)", tab, Color3.fromRGB(120, 170, 255))
+    local urlBox = Instance.new("TextBox", cCfgA)
+    urlBox.Size = UDim2.new(1, 0, 0, 34)
+    urlBox.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+    urlBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+    urlBox.PlaceholderText = "https://seu-bot.exemplo.com/avisos"
+    urlBox.PlaceholderColor3 = Color3.fromRGB(100, 100, 100)
+    urlBox.TextSize = 11
+    urlBox.Font = Enum.Font.GothamBold
+    urlBox.ClearTextOnFocus = false
+    urlBox.ZIndex = 5
+    Instance.new("UICorner", urlBox).CornerRadius = UDim.new(0, 6)
+
+    local url = ""
+    pcall(function()
+        local saved = readfile(ANNOUNCE_FILE)
+        if saved and saved ~= "" then url = (saved:gsub("%s+", "")) end
+    end)
+    urlBox.Text = url
+
+    local statusL = Instance.new("TextLabel", cCfgA)
+    statusL.Size = UDim2.new(1, 0, 0, 14)
+    statusL.BackgroundTransparency = 1
+    statusL.Text = url == "" and "Nenhuma URL configurada ainda" or "Última checagem: --"
+    statusL.TextColor3 = Color3.fromRGB(150, 150, 150)
+    statusL.TextSize = 9
+    statusL.Font = Enum.Font.Gotham
+    statusL.TextXAlignment = Enum.TextXAlignment.Left
+    statusL.ZIndex = 5
+
+    local listHolder = Instance.new("Frame", tab)
+    listHolder.Size = UDim2.new(1, 0, 0, 0)
+    listHolder.AutomaticSize = Enum.AutomaticSize.Y
+    listHolder.BackgroundTransparency = 1
+    listHolder.ZIndex = 3
+    local llA = Instance.new("UIListLayout", listHolder)
+    llA.Padding = UDim.new(0, 6)
+
+    local items = {} -- cache em memória, mais recente primeiro
+
+    local function loadCache()
+        local ok, data = pcall(function()
+            return game:GetService("HttpService"):JSONDecode(readfile(CACHE_FILE))
+        end)
+        if ok and type(data) == "table" then items = data end
+    end
+    loadCache()
+
+    local function saveCache()
+        pcall(function()
+            writefile(CACHE_FILE, game:GetService("HttpService"):JSONEncode(items))
+        end)
+    end
+
+    local function render()
+        for _, c in ipairs(listHolder:GetChildren()) do
+            if c:IsA("Frame") then c:Destroy() end
+        end
+        if #items == 0 then
+            local e = Instance.new("TextLabel", listHolder)
+            e.Size = UDim2.new(1, 0, 0, 30)
+            e.BackgroundTransparency = 1
+            e.Text = "Nenhum aviso ainda"
+            e.TextColor3 = Color3.fromRGB(130, 130, 130)
+            e.TextSize = 10
+            e.Font = Enum.Font.GothamBold
+            e.ZIndex = 4
+            return
+        end
+        for _, it in ipairs(items) do
+            local c = Instance.new("Frame", listHolder)
+            c.Size = UDim2.new(1, 0, 0, 0)
+            c.AutomaticSize = Enum.AutomaticSize.Y
+            c.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+            c.ZIndex = 4
+            Instance.new("UICorner", c).CornerRadius = UDim.new(0, 7)
+            local pad = Instance.new("UIPadding", c)
+            pad.PaddingTop = UDim.new(0, 8)
+            pad.PaddingBottom = UDim.new(0, 8)
+            pad.PaddingLeft = UDim.new(0, 10)
+            pad.PaddingRight = UDim.new(0, 10)
+            local lay = Instance.new("UIListLayout", c)
+            lay.Padding = UDim.new(0, 2)
+
+            local title = Instance.new("TextLabel", c)
+            title.Size = UDim2.new(1, 0, 0, 14)
+            title.AutomaticSize = Enum.AutomaticSize.Y
+            title.BackgroundTransparency = 1
+            title.Text = "📢 " .. tostring(it.title or "Aviso")
+            title.TextColor3 = Color3.fromRGB(120, 170, 255)
+            title.TextSize = 11
+            title.Font = Enum.Font.GothamBold
+            title.TextXAlignment = Enum.TextXAlignment.Left
+            title.TextWrapped = true
+            title.ZIndex = 5
+
+            local body = Instance.new("TextLabel", c)
+            body.Size = UDim2.new(1, 0, 0, 14)
+            body.AutomaticSize = Enum.AutomaticSize.Y
+            body.BackgroundTransparency = 1
+            body.Text = tostring(it.body or "")
+            body.TextColor3 = Color3.fromRGB(220, 220, 220)
+            body.TextSize = 10
+            body.Font = Enum.Font.Gotham
+            body.TextXAlignment = Enum.TextXAlignment.Left
+            body.TextWrapped = true
+            body.ZIndex = 5
+
+            local when = Instance.new("TextLabel", c)
+            when.Size = UDim2.new(1, 0, 0, 12)
+            when.BackgroundTransparency = 1
+            when.Text = tostring(it.time or "")
+            when.TextColor3 = Color3.fromRGB(130, 130, 130)
+            when.TextSize = 8
+            when.Font = Enum.Font.Gotham
+            when.TextXAlignment = Enum.TextXAlignment.Left
+            when.ZIndex = 5
+        end
+    end
+    render()
+
+    local function fetchNow()
+        if url == "" then
+            statusL.Text = "Nenhuma URL configurada ainda"
+            return
+        end
+        local ok, data = pcall(function()
+            return game:GetService("HttpService"):JSONDecode(game:HttpGet(url))
+        end)
+        if ok and type(data) == "table" then
+            local seen = {}
+            local clean = {}
+            for _, it in ipairs(data) do
+                if type(it) == "table" and (it.title or it.body) then
+                    local key = tostring(it.id or ((it.title or "") .. "|" .. (it.time or "")))
+                    if not seen[key] then
+                        seen[key] = true
+                        clean[#clean + 1] = {id = it.id, title = it.title, body = it.body, time = it.time}
+                        if #clean >= MAX_ITEMS then break end
+                    end
+                end
+            end
+            local prevKey = items[1] and tostring(items[1].id or items[1].title or "")
+            local newKey = clean[1] and tostring(clean[1].id or clean[1].title or "")
+            local isNew = newKey and newKey ~= "" and newKey ~= prevKey
+            items = clean
+            saveCache()
+            render()
+            statusL.Text = "Última checagem: " .. os.date("%H:%M:%S")
+            if isNew and Z.curTab ~= "AVISOS" then
+                reg("📢 Novo aviso do mural")
+            end
+        else
+            statusL.Text = "❌ Falha ao buscar avisos (" .. os.date("%H:%M:%S") .. ")"
+        end
+    end
+
+    bt(cCfgA, "💾 Salvar URL", function()
+        url = (urlBox.Text:gsub("%s+", ""))
+        pcall(function() writefile(ANNOUNCE_FILE, url) end)
+        reg(url == "" and "URL do mural removida" or "URL do mural salva")
+        fetchNow()
+    end)
+    bt(cCfgA, "🔄 Atualizar agora", fetchNow)
+
+    local autoOn = true
+    Z.tg2(cCfgA, "🔁 Atualizar automaticamente", "avisos_auto", true, function(v) autoOn = v end)
+    local interval = 60
+    Z.sl(cCfgA, "⏱ Intervalo", "avisos_interval", 15, 300, 60, 15, function(v) interval = v end, function(v) return v .. "s" end)
+
+    task.spawn(function()
+        fetchNow()
+        local last = tick()
+        while Z.ALIVE do
+            task.wait(1)
+            if autoOn and tick() - last >= interval then
+                last = tick()
+                pcall(fetchNow)
+            end
         end
     end)
 end
@@ -3875,6 +4455,66 @@ do
 end
 
 -- =======================================================
+-- 11.05 TAMANHO DA FONTE (aumentar/abaixar as letras do painel inteiro)
+-- =======================================================
+do
+    local cFont = card("TAMANHO DA FONTE", sec["PERSONALIZAÇÃO"], Color3.fromRGB(200, 200, 200))
+    local baseSizes = setmetatable({}, {__mode = "k"})
+    local delta = 0
+
+    local function applyFont()
+        for _, d in ipairs(w:GetDescendants()) do
+            if (d:IsA("TextLabel") or d:IsA("TextButton") or d:IsA("TextBox")) and not d:GetAttribute("ZxNoFont") then
+                local base = baseSizes[d]
+                if not base then
+                    base = d.TextSize
+                    baseSizes[d] = base
+                end
+                d.TextSize = math.max(6, base + delta)
+            end
+        end
+    end
+    Z.track(w.DescendantAdded:Connect(function(d)
+        task.defer(function() if d.Parent then pcall(applyFont) end end)
+    end))
+
+    -- O slider já serve para aumentar/abaixar arrastando; os botões A- / A+ fazem o mesmo passo a passo.
+    local fontApi = Z.sl(cFont, "🔤 Tamanho da fonte", "ui_font_delta", -4, 8, 0, 1, function(v)
+        delta = v
+        applyFont()
+    end, function(v) return (v > 0 and "+" or "") .. v end)
+
+    local row = Instance.new("Frame", cFont)
+    row.Size = UDim2.new(1, 0, 0, 32)
+    row.BackgroundTransparency = 1
+    row.ZIndex = 5
+    local lay = Instance.new("UIListLayout", row)
+    lay.FillDirection = Enum.FillDirection.Horizontal
+    lay.Padding = UDim.new(0, 8)
+
+    local function mkFontBtn(tx)
+        local b = Instance.new("TextButton", row)
+        b.Size = UDim2.new(0, 70, 1, 0)
+        b.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+        b.Text = tx
+        b.TextColor3 = Color3.fromRGB(220, 220, 220)
+        b.TextSize = 11
+        b.Font = Enum.Font.GothamBold
+        b.AutoButtonColor = false
+        b.ZIndex = 5
+        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+        return b
+    end
+
+    local minusB = mkFontBtn("A−")
+    local plusB = mkFontBtn("A+")
+    local resetB = mkFontBtn("Reset")
+    minusB.MouseButton1Click:Connect(function() fontApi.set(fontApi.get() - 1) reg("Fonte -1") end)
+    plusB.MouseButton1Click:Connect(function() fontApi.set(fontApi.get() + 1) reg("Fonte +1") end)
+    resetB.MouseButton1Click:Connect(function() fontApi.set(0) reg("Fonte resetada") end)
+end
+
+-- =======================================================
 -- 11.1 MENU PREMIUM (abas animadas, busca global Ctrl+K, escala do menu, transições)
 -- =======================================================
 do
@@ -3933,11 +4573,28 @@ do
     Z.styleTabs = styleTabs
 
     -- Transição ao trocar de aba: o conteúdo desliza 10 px para cima
+    -- Troca de aba: cada cartão entra deslizando de baixo pra cima, com um pequeno atraso
+    -- crescente entre eles (stagger), em vez de toda a aba se mexer de uma vez.
+    local tabShownToken = 0
     Z.tabShown = function(n)
         local sc = sec[n]
         if not sc or not anim then return end
-        sc.Position = UDim2.new(0, 0, 0, 10)
-        T:Create(sc, ti(0.2), {Position = UDim2.new(0, 0, 0, 0)}):Play()
+        tabShownToken = tabShownToken + 1
+        local myToken = tabShownToken
+        local i = 0
+        for _, c in ipairs(sc:GetChildren()) do
+            if c:IsA("Frame") or c:IsA("ScrollingFrame") then
+                i = i + 1
+                local origPos = c.Position
+                c.Position = origPos + UDim2.new(0, 0, 0, 14)
+                local wait = math.min((i - 1) * 0.035, 0.25)
+                task.delay(wait, function()
+                    if Z.ALIVE and tabShownToken == myToken and c.Parent then
+                        T:Create(c, ti(0.22, Enum.EasingStyle.Quad), {Position = origPos}):Play()
+                    end
+                end)
+            end
+        end
     end
 
     -- ---------- Marca e divisor do cabeçalho ----------
@@ -3965,18 +4622,28 @@ do
     local uiScale = Instance.new("UIScale")
     uiScale.Name = "ZxScale"
     uiScale.Parent = w
-    local userScale = 1
+    local userScale = 1   -- "Escala do menu" (esta seção, 70-130%)
+    local panelFactor = 1 -- "Escala do painel" (aba Configurações, 0.6-1.3x) — multiplica sobre a mesma UIScale
     local scaleTw = nil
+    local function recomputeScale()
+        if scaleTw then scaleTw:Cancel() scaleTw = nil end
+        uiScale.Scale = userScale * panelFactor
+    end
     local function setScale(v)
         userScale = v
-        if scaleTw then scaleTw:Cancel() scaleTw = nil end
-        uiScale.Scale = v
+        recomputeScale()
+    end
+    -- Exposto para a aba Configurações: assim as duas escalas agem sobre UMA única UIScale
+    -- (ter duas instâncias de UIScale no mesmo objeto é um comportamento não documentado pela Roblox).
+    Z.setPanelScaleFactor = function(v)
+        panelFactor = v
+        recomputeScale()
     end
     Z.track(w:GetPropertyChangedSignal("Visible"):Connect(function()
         if w.Visible and anim then
             if scaleTw then scaleTw:Cancel() end
-            uiScale.Scale = userScale * 0.94
-            scaleTw = T:Create(uiScale, ti(0.18, Enum.EasingStyle.Back), {Scale = userScale})
+            uiScale.Scale = userScale * panelFactor * 0.94
+            scaleTw = T:Create(uiScale, ti(0.18, Enum.EasingStyle.Back), {Scale = userScale * panelFactor})
             scaleTw:Play()
         end
     end))
@@ -4201,7 +4868,8 @@ do
         results = search(q)
         for i, e in ipairs(results) do
             local r = getRow(i)
-            r.tl.Text = e.text
+            local actionable = e.el and Z.actions[e.el] ~= nil
+            r.tl.Text = (actionable and "⚡ " or "") .. e.text
             r.tb.Text = e.tabItem and "ABA" or ((IC[e.tab] or "") .. " " .. e.tab)
             r.b.Visible = true
         end
@@ -4255,6 +4923,8 @@ do
         sel(e.tab)
         local el = e.el
         if not el then return end
+        local action = Z.actions[el]
+        if action then pcall(action) end
         task.spawn(function()
             task.wait(0.12)
             local sc = sec[e.tab]
@@ -4305,6 +4975,7 @@ do
     Z.sl(cPrem, "🔍 Escala do menu", "ui_scale", 70, 130, 100, 5, function(v) setScale(v / 100) end, function(v) return v .. "%" end)
     Z.tg2(cPrem, "✨ Animações do menu", "ui_anim", true, function(v) anim = v end)
     bt(cPrem, "🔎 Abrir busca (Ctrl+K)", openPalette)
+    bt(cPrem, "⚡ Buscar e executar direto (Enter)", function() reg("Dica: resultados com ⚡ executam a função ao dar Enter ou clicar") end)
 
     -- ---------- Cor de destaque acompanha o tema ----------
     local function recolor()
@@ -4358,8 +5029,7 @@ do
     tg2(cCfg, "💾 Salvar ao fechar", "cfg_autosave", true, function(v) Z.autosave = v end)
 
     local cUi = card("PAINEL", sec["CONFIGURAÇÕES"], Color3.fromRGB(200, 200, 200))
-    local scale = Instance.new("UIScale", w)
-    sl(cUi, "📐 Escala do painel", "ui_scale", 0.6, 1.3, 1, 0.05, function(v) scale.Scale = v end, function(v) return v .. "x" end)
+    sl(cUi, "📐 Escala do painel", "ui_scale_panel", 0.6, 1.3, 1, 0.05, function(v) Z.setPanelScaleFactor(v) end, function(v) return v .. "x" end)
     tg2(cUi, "🔔 Notificações (toasts)", "ui_toasts", true, function(v) Z.TOASTS = v end)
 
     local keyNames = {"RightShift", "RightControl", "Insert", "Delete", "M"}
