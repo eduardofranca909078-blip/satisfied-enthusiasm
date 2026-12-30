@@ -551,6 +551,52 @@ local function IniciarIntro()
         loadPct.TextXAlignment = Enum.TextXAlignment.Right
         loadPct.ZIndex = 51
 
+        -- Decoração de Ano Novo: letras douradas, saudação e fogos de artifício
+        do
+            local year = tonumber(os.date("%Y")) + (os.date("%m") == "12" and 1 or 0)
+            local gold = ColorSequence.new({
+                ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 200, 60)),
+                ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 250, 210)),
+                ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 170, 40)),
+            })
+            loadTitle.Text = "✦ ZEDUX HUB ✦"
+            Instance.new("UIGradient", loadTitle).Color = gold
+            local hny = Instance.new("TextLabel", loadOverlay)
+            hny.Size = UDim2.new(1, 0, 0, 26)
+            hny.Position = UDim2.new(0, 0, 0.5, 52)
+            hny.BackgroundTransparency = 1
+            hny.Text = "🎆 Feliz Ano Novo " .. year .. " 🥂"
+            hny.TextColor3 = Color3.fromRGB(255, 255, 255)
+            hny.TextSize = 18
+            hny.Font = Enum.Font.FredokaOne
+            hny.ZIndex = 51
+            Instance.new("UIGradient", hny).Color = gold
+
+            task.spawn(function()
+                while loadOverlay.Parent do
+                    local cx, cy = math.random(10, 90) / 100, math.random(10, 40) / 100
+                    local color = Color3.fromHSV(math.random(), 0.7, 1)
+                    for i = 1, 14 do
+                        if not loadOverlay.Parent then break end
+                        local a = (i / 14) * math.pi * 2
+                        local dot = Instance.new("Frame", loadOverlay)
+                        dot.Size = UDim2.fromOffset(5, 5)
+                        dot.Position = UDim2.fromScale(cx, cy)
+                        dot.BackgroundColor3 = color
+                        dot.BorderSizePixel = 0
+                        dot.ZIndex = 53
+                        Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
+                        T:Create(dot, TweenInfo.new(0.7, Enum.EasingStyle.Quad), {
+                            Position = UDim2.new(cx, math.cos(a) * 55, cy, math.sin(a) * 55),
+                            BackgroundTransparency = 1,
+                        }):Play()
+                        task.delay(0.75, function() dot:Destroy() end)
+                    end
+                    task.wait(0.3)
+                end
+            end)
+        end
+
         local steps = {
             {p = 18, t = "Identificando executor..."},
             {p = 38, t = "Gerando HWID..."},
@@ -1392,7 +1438,11 @@ do
 
         local dragging = false
         local scroller = nil
-        local function fromX(px)
+        local function fromX(px, py)
+            if Z.holo then
+                px = Z.screenToCanvasX(px, py)
+                if not px then return end
+            end
             local a = trk.AbsolutePosition.X
             local wd = trk.AbsoluteSize.X
             if wd <= 0 then return end
@@ -1403,12 +1453,12 @@ do
                 dragging = true
                 scroller = h:FindFirstAncestorOfClass("ScrollingFrame")
                 if scroller then scroller.ScrollingEnabled = false end
-                fromX(i.Position.X)
+                fromX(i.Position.X, i.Position.Y)
             end
         end)
         Z.track(U.InputChanged:Connect(function(i)
             if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
-                fromX(i.Position.X)
+                fromX(i.Position.X, i.Position.Y)
             end
         end))
         Z.track(U.InputEnded:Connect(function(i)
@@ -4488,7 +4538,7 @@ end
 -- 11.05 TAMANHO DA FONTE (aumentar/abaixar as letras do painel inteiro)
 -- =======================================================
 do
-    local cFont = card("TAMANHO DA FONTE", sec["PERSONALIZAÇÃO"], Color3.fromRGB(200, 200, 200))
+    local cFont = card("TAMANHO DA FONTE", sec["CONFIGURAÇÕES"], Color3.fromRGB(200, 200, 200))
     local baseSizes = setmetatable({}, {__mode = "k"})
     local delta = 0
 
@@ -4547,6 +4597,7 @@ do
     minusB.MouseButton1Click:Connect(function() fontApi.set(fontApi.get() - 1) reg("Fonte -1") end)
     plusB.MouseButton1Click:Connect(function() fontApi.set(fontApi.get() + 1) reg("Fonte +1") end)
     resetB.MouseButton1Click:Connect(function() fontApi.set(0) reg("Fonte resetada") end)
+
 end
 
 -- =======================================================
@@ -5256,6 +5307,7 @@ end
 -- =======================================================
 local dragging, dragInput, dragStart, startPos
 local function updateDrag(input)
+    if Z.holo then return end -- no modo 3D o painel não é arrastado pela tela
     local delta = input.Position - dragStart
     w.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
 end
@@ -5348,6 +5400,300 @@ Z.track(P.PlayerRemoving:Connect(function()
     task.wait(0.1)
     rf()
 end))
+
+-- =======================================================
+-- MASCOTE 3D: bichinho roxo original (ViewportFrame) que anda na parte de baixo do menu
+-- =======================================================
+do
+    local pet = Instance.new("ViewportFrame", mn)
+    pet.Size = UDim2.fromOffset(48, 52)
+    pet.BackgroundTransparency = 1
+    pet.ZIndex = 20
+    pet.Ambient = Color3.fromRGB(120, 110, 150)
+    pet.LightColor = Color3.fromRGB(255, 245, 255)
+    pet.LightDirection = Vector3.new(-1, -1.5, -1)
+
+    local cam = Instance.new("Camera")
+    cam.FieldOfView = 30
+    cam.CFrame = CFrame.new(Vector3.new(0, 1.1, 8.6), Vector3.new(0, 0.35, 0))
+    cam.Parent = pet
+    pet.CurrentCamera = cam
+
+    local parts = {}
+    local function ball(name, size, pos, color)
+        local p = Instance.new("Part")
+        p.Size = size
+        p.Color = color
+        p.Material = Enum.Material.SmoothPlastic
+        p.Anchored = true
+        Instance.new("SpecialMesh", p).MeshType = Enum.MeshType.Sphere
+        p.Parent = pet
+        parts[name] = {p = p, pos = pos}
+    end
+    local V = Vector3.new
+    local purple, dark = Color3.fromRGB(150, 90, 235), Color3.fromRGB(95, 55, 165)
+    local white, black = Color3.fromRGB(255, 255, 255), Color3.fromRGB(20, 10, 35)
+    ball("body", V(2.6, 2.4, 2.4), V(0, 0.15, 0), purple)
+    ball("footL", V(0.85, 0.55, 1.1), V(-0.6, -1.2, 0.15), dark)
+    ball("footR", V(0.85, 0.55, 1.1), V(0.6, -1.2, 0.15), dark)
+    ball("stem", V(0.18, 0.8, 0.18), V(0, 1.55, 0), dark)
+    ball("tip", V(0.55, 0.55, 0.55), V(0, 2.05, 0), Color3.fromRGB(255, 215, 80))
+    ball("eyeL", V(0.7, 0.8, 0.4), V(-0.45, 0.4, 1.05), white)
+    ball("eyeR", V(0.7, 0.8, 0.4), V(0.45, 0.4, 1.05), white)
+    ball("pupL", V(0.3, 0.4, 0.2), V(-0.42, 0.35, 1.25), black)
+    ball("pupR", V(0.3, 0.4, 0.2), V(0.42, 0.35, 1.25), black)
+
+    local x, dir, t, yaw = 8, 1, 0, 0
+    Z.track(R.RenderStepped:Connect(function(dt)
+        if not w.Visible or not pet.Visible then return end
+        dt = math.min(dt, 0.1)
+        t = t + dt
+        local scale = math.max(w.AbsoluteSize.X / math.max(w.Size.X.Offset, 1), 0.1)
+        local maxX = math.max(8, mn.AbsoluteSize.X / scale - 56)
+        x = x + dir * 40 * dt
+        if x >= maxX then x, dir = maxX, -1 elseif x <= 8 then x, dir = 8, 1 end
+        yaw = yaw + (dir * math.rad(55) - yaw) * math.min(dt * 8, 1) -- vira suave
+        local step = math.sin(t * 9)
+        pet.Position = UDim2.new(0, x, 1, -54)
+        local root = CFrame.Angles(0, yaw, 0)
+        for name, o in pairs(parts) do
+            local off = V(0, math.abs(step) * 0.18, 0)              -- pulinho do corpo
+            if name == "footL" then off = V(0, math.max(step, 0) * 0.4, step * 0.35)
+            elseif name == "footR" then off = V(0, math.max(-step, 0) * 0.4, -step * 0.35) end
+            o.p.CFrame = root * CFrame.new(o.pos + off)
+        end
+    end))
+
+    Z.tg2(cI2, "👾 Mascote 3D andando", "ui_mascot", true, function(v) pet.Visible = v end)
+end
+
+-- =======================================================
+-- MODO 3D: o painel vira uma tela flutuando dentro do mundo (SurfaceGui em uma peça local)
+-- =======================================================
+do
+    local PPS, TOP, BOTTOM, SIDE = 70, 64, 56, 20 -- pixels por stud e margens do canvas
+    local part, surf, dock, bar, savedPos
+
+    local function scaleNow()
+        local sc = w:FindFirstChild("ZxScale")
+        return sc and sc.Scale or 1
+    end
+
+    local function layout()
+        if not surf then return end
+        local k = scaleNow()
+        local pw, ph = w.Size.X.Offset * k, w.Size.Y.Offset * k
+        local cw, ch = pw + SIDE * 2, ph + TOP + BOTTOM
+        surf.CanvasSize = Vector2.new(cw, ch)
+        part.Size = Vector3.new(cw / PPS, ch / PPS, 0.1)
+        local pos = UDim2.fromOffset(SIDE, TOP)
+        if w.Position ~= pos then w.Position = pos end
+    end
+
+    local function bringHere()
+        local cam = workspace.CurrentCamera
+        if not part or not cam then return end
+        local look = cam.CFrame.LookVector * Vector3.new(1, 0, 1)
+        if look.Magnitude < 1e-3 then look = Vector3.new(0, 0, -1) end
+        local pos = cam.CFrame.Position + look.Unit * 11
+        part.CFrame = CFrame.lookAt(pos, pos - look.Unit) -- face da frente virada para você
+    end
+
+    -- Converte um ponto da tela no X do canvas (os sliders precisam disso no modo 3D)
+    function Z.screenToCanvasX(x, y)
+        local cam = workspace.CurrentCamera
+        if not cam or not part or not y then return nil end
+        local ray = cam:ScreenPointToRay(x, y)
+        local n = part.CFrame.LookVector
+        local denom = ray.Direction:Dot(n)
+        if math.abs(denom) < 1e-4 then return nil end
+        local dist = (part.Position + n * (part.Size.Z / 2) - ray.Origin):Dot(n) / denom
+        local hit = part.CFrame:PointToObjectSpace(ray.Origin + ray.Direction * dist)
+        return (0.5 - hit.X / part.Size.X) * surf.CanvasSize.X
+    end
+
+    -- Arrastar no modo 3D: segue o mouse/dedo mantendo a mesma distância da câmera
+    local moving -- {input, dist, offset}
+
+    local function isPress(i)
+        return i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch
+    end
+
+    local function startMove(input)
+        local cam = workspace.CurrentCamera
+        if not Z.holo or not part or not cam or not isPress(input) then return end
+        local ray = cam:ScreenPointToRay(input.Position.X, input.Position.Y)
+        local dist = (part.Position - ray.Origin).Magnitude
+        moving = {input = input.UserInputType, dist = dist, offset = part.Position - (ray.Origin + ray.Direction * dist)}
+    end
+
+    Z.track(U.InputChanged:Connect(function(i)
+        local cam = workspace.CurrentCamera
+        if not moving or not part or not cam then return end
+        local wanted = moving.input == Enum.UserInputType.Touch and Enum.UserInputType.Touch or Enum.UserInputType.MouseMovement
+        if i.UserInputType ~= wanted then return end
+        local ray = cam:ScreenPointToRay(i.Position.X, i.Position.Y)
+        local pos = ray.Origin + ray.Direction * moving.dist + moving.offset
+        part.CFrame = part.CFrame.Rotation + pos
+    end))
+
+    Z.track(U.InputEnded:Connect(function(i)
+        if not moving or i.UserInputType ~= moving.input then return end
+        moving = nil
+        local cam = workspace.CurrentCamera
+        if not part or not cam then return end
+        local flat = (cam.CFrame.Position - part.Position) * Vector3.new(1, 0, 1) -- vira de frente para você
+        if flat.Magnitude > 1e-3 then part.CFrame = CFrame.lookAt(part.Position, part.Position + flat.Unit) end
+    end))
+
+    mh.InputBegan:Connect(startMove) -- também dá para arrastar pelo título
+
+    local function pill(parent, order, text, width, cb)
+        local b = Instance.new("TextButton", parent)
+        b.LayoutOrder = order
+        b.Size = UDim2.fromOffset(width, 34)
+        b.BackgroundColor3 = Color3.fromRGB(30, 30, 34)
+        b.TextColor3 = Color3.fromRGB(235, 235, 235)
+        b.Font = Enum.Font.GothamBold
+        b.TextSize = 14
+        b.Text = text
+        Instance.new("UICorner", b).CornerRadius = UDim.new(1, 0)
+        b.MouseButton1Click:Connect(cb)
+        return b
+    end
+
+    local function strip(anchorY, posY, offset)
+        local f = Instance.new("Frame", surf)
+        f.AnchorPoint = Vector2.new(0.5, anchorY)
+        f.Position = UDim2.new(0.5, 0, posY, offset)
+        f.Size = UDim2.fromOffset(360, 40)
+        f.BackgroundTransparency = 1
+        local l = Instance.new("UIListLayout", f)
+        l.FillDirection = Enum.FillDirection.Horizontal
+        l.HorizontalAlignment = Enum.HorizontalAlignment.Center
+        l.SortOrder = Enum.SortOrder.LayoutOrder
+        l.Padding = UDim.new(0, 8)
+        return f
+    end
+
+    local toggle
+    local function setHolo(v)
+        if v == (Z.holo == true) then return end
+        if v then
+            savedPos = w.Position
+            part = Instance.new("Part")
+            part.Name = "ZeduxHolo"
+            part.Anchored = true
+            part.CanCollide = false
+            part.CanTouch = false
+            part.CanQuery = true -- precisa para o clique chegar na tela
+            part.CastShadow = false
+            part.Transparency = 1
+            part.Parent = workspace
+
+            surf = Instance.new("SurfaceGui")
+            surf.Name = "ZeduxHoloGui"
+            surf.Adornee = part
+            surf.Face = Enum.NormalId.Front
+            surf.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+            surf.AlwaysOnTop = true
+            surf.LightInfluence = 0
+            surf.ResetOnSpawn = false
+            surf.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+            surf.Parent = game:GetService("CoreGui")
+
+            dock = strip(0, 0, 8)
+            pill(dock, 1, "✕", 40, function() toggle.set(false) end)
+            for i, tab in ipairs({"Main", "ESP", "COMBATE", "CONFIGURAÇÕES"}) do
+                pill(dock, i + 1, IC[tab] or "◆", 46, function() sel(tab) end)
+            end
+            bar = strip(1, 1, -8)
+            pill(bar, 1, "📍 Trazer para cá", 170, bringHere)
+            pill(bar, 2, "✋ Mover", 120, function() end).InputBegan:Connect(startMove)
+
+            Z.holo = true
+            w.Parent = surf
+            w.BackgroundTransparency = 0.15
+            layout()
+            bringHere()
+            surf.Enabled = w.Visible
+        else
+            Z.holo = false
+            moving = nil
+            w.Parent = gui
+            w.BackgroundTransparency = 0
+            w.Position = savedPos
+            surf:Destroy()
+            part:Destroy()
+            surf, part = nil, nil
+        end
+    end
+
+    Z.track(w:GetPropertyChangedSignal("Size"):Connect(function() if Z.holo then layout() end end))
+    Z.track(w:GetPropertyChangedSignal("Position"):Connect(function() if Z.holo then layout() end end))
+    Z.track(w:GetPropertyChangedSignal("Visible"):Connect(function() if surf then surf.Enabled = w.Visible end end))
+    local sc = w:FindFirstChild("ZxScale")
+    if sc then Z.track(sc:GetPropertyChangedSignal("Scale"):Connect(function() if Z.holo then layout() end end)) end
+
+    toggle = Z.tg2(cI2, "🪟 Menu flutuante 3D", "ui_holo", false, setHolo)
+    bt(cI2, "📍 Trazer menu 3D para cá", bringHere)
+    Z.onUnload(function() pcall(setHolo, false) end)
+end
+
+-- =======================================================
+-- ANO NOVO: letras douradas com brilho e confete no menu (liga/desliga nas Configurações)
+-- =======================================================
+do
+    local grads = {}
+    for _, label in ipairs({t1, mh}) do
+        local g = Instance.new("UIGradient", label)
+        g.Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 180, 40)),
+            ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 252, 220)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 180, 40)),
+        })
+        grads[#grads + 1] = g
+    end
+    t1.Text = "✦ ZEDUX HUB"
+    mh.Text = "✨ ZEDUX HUB 🎆"
+
+    local layer = Instance.new("Frame", w)
+    layer.Size = UDim2.new(1, 0, 1, 0)
+    layer.BackgroundTransparency = 1
+    layer.ClipsDescendants = true
+    layer.ZIndex = 25
+    layer:SetAttribute("ZxNoTheme", true)
+
+    local confetti = {}
+    for i = 1, 18 do -- poucas peças para não pesar
+        local f = Instance.new("Frame", layer)
+        f.Size = UDim2.fromOffset(math.random(3, 5), math.random(5, 8))
+        f.BackgroundColor3 = Color3.fromHSV(math.random(), 0.75, 1)
+        f.BackgroundTransparency = 0.25
+        f.BorderSizePixel = 0
+        f.ZIndex = 26
+        confetti[i] = {f = f, x = math.random(), y = math.random(), v = math.random(5, 12) / 100, p = math.random() * 6}
+    end
+
+    local on, t = true, 0
+    Z.track(R.RenderStepped:Connect(function(dt)
+        if not on or not w.Visible then return end
+        dt = math.min(dt, 0.1)
+        t = t + dt
+        for _, g in ipairs(grads) do g.Offset = Vector2.new(math.sin(t * 1.5) * 0.6, 0) end
+        for _, c in ipairs(confetti) do
+            c.y = c.y + c.v * dt
+            if c.y > 1 then c.y, c.x = -0.03, math.random() end
+            c.f.Position = UDim2.new(c.x, math.sin(t * 2 + c.p) * 8, c.y, 0)
+        end
+    end))
+
+    Z.tg2(cI2, "🎆 Decoração de Ano Novo", "ui_newyear", true, function(v)
+        on = v
+        layer.Visible = v
+        for _, g in ipairs(grads) do g.Enabled = v end
+    end)
+end
 
 pcall(Z.loadConfig)
 sel("Main")
